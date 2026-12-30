@@ -21,15 +21,24 @@ describe('transactionInputSchema', () => {
     expect(transactionInputSchema.safeParse({ ...base, amountMinor: 0 }).success).toBe(false);
     expect(transactionInputSchema.safeParse({ ...base, amountMinor: 1.5 }).success).toBe(false);
   });
+  it('la comisión VES se acepta solo para gastos en cuentas VES', () => {
+    const vesExpense = { ...base, accountCurrency: 'VES', rateScaled: 36_000_000, rateSource: 'bcv', commissionMinor: 1400 };
+    expect(transactionInputSchema.parse(vesExpense).commissionMinor).toBe(1400);
+    expect(transactionInputSchema.safeParse({ ...base, commissionMinor: 1400 }).success).toBe(false);
+    expect(transactionInputSchema.safeParse({ ...vesExpense, kind: 'income' }).success).toBe(false);
+    expect(transactionInputSchema.safeParse({ ...vesExpense, commissionMinor: -1 }).success).toBe(false);
+  });
 });
 
 describe('respaldo con listas de compras', () => {
-  it('acepta el formato 1 (sin listas) y las rellena vacías', async () => {
-    const { backupFileSchema } = await import('../src/schemas/backup');
+  it('acepta formatos anteriores y el actual, y rellena tablas ausentes', async () => {
+    const { BACKUP_FORMAT, backupFileSchema } = await import('../src/schemas/backup');
     const empty = { categories: [], accounts: [], tags: [], exchange_rates: [], budgets: [], budget_items: [], transactions: [], transaction_tags: [] };
-    const parsed = backupFileSchema.parse({ app: 'finly', format: 1, exportedAt: '2026-10-10T00:00:00Z', tables: empty });
-    expect(parsed.tables.shopping_lists).toEqual([]);
-    expect(parsed.tables.shopping_items).toEqual([]);
-    expect(backupFileSchema.safeParse({ app: 'finly', format: 4, exportedAt: 'x', tables: empty }).success).toBe(false);
+    for (const format of [1, 2, 3, BACKUP_FORMAT]) {
+      const parsed = backupFileSchema.parse({ app: 'finly', format, exportedAt: '2026-10-10T00:00:00Z', tables: empty });
+      expect(parsed.tables.shopping_lists).toEqual([]);
+      expect(parsed.tables.shopping_items).toEqual([]);
+    }
+    expect(backupFileSchema.safeParse({ app: 'finly', format: 5, exportedAt: 'x', tables: empty }).success).toBe(false);
   });
 });

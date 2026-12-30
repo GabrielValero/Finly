@@ -13,6 +13,7 @@ export const transactionInputSchema = z
     accountCurrency: currencySchema,
     kind: z.enum(['income', 'expense']),
     amountMinor: z.number().int().positive(),
+    commissionMinor: z.number().int().nonnegative().default(0),
     occurredAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/),
     categoryId: id,
     concept: z.string().trim().max(120).default(''),
@@ -24,6 +25,9 @@ export const transactionInputSchema = z
     rateSource: rateSourceSchema.nullable().default(null),
   })
   .superRefine((v, ctx) => {
+    if (v.commissionMinor > 0 && (v.kind !== 'expense' || v.accountCurrency !== 'VES')) {
+      ctx.addIssue({ code: 'custom', path: ['commissionMinor'], message: 'La comisión solo aplica a gastos en cuentas VES' });
+    }
     if ((v.listedAmountMinor === null) !== (v.listedCurrency === null)) {
       ctx.addIssue({ code: 'custom', path: ['listedAmountMinor'], message: 'Monto y moneda listados van juntos' });
     }

@@ -7,6 +7,7 @@ export interface SummaryTx {
   accountCurrency: Currency;
   kind: TransactionKind;
   amountMinor: number;
+  commissionMinor?: number;
   rateScaled: number | null;
   categoryId: string | null;
   occurredAt: string;

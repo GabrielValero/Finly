@@ -12,6 +12,7 @@ export const txColumns = {
   accountCurrency: transactions.accountCurrency,
   kind: transactions.kind,
   amountMinor: transactions.amountMinor,
+  commissionMinor: transactions.commissionMinor,
   occurredAt: transactions.occurredAt,
   categoryId: transactions.categoryId,
   concept: transactions.concept,

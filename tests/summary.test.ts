@@ -3,7 +3,7 @@ import { groupByDay, monthTotals, type SummaryTx } from '../src/utils/summary';
 import { portfolioTotal } from '../src/utils/portfolio';
 
 const tx = (p: Partial<SummaryTx>): SummaryTx => ({
-  id: 'x', accountId: 'a', accountCurrency: 'USD', kind: 'expense', amountMinor: -1000, rateScaled: null,
+  id: 'x', accountId: 'a', accountCurrency: 'USD', kind: 'expense', amountMinor: -1000, commissionMinor: 0, rateScaled: null,
   categoryId: 'c', occurredAt: '2026-10-09T10:00:00', ...p,
 });
 
@@ -11,10 +11,10 @@ describe('monthTotals', () => {
   it('suma gastos e ingresos en USD con la tasa congelada', () => {
     const r = monthTotals([
       tx({ amountMinor: -1000 }),
-      tx({ accountCurrency: 'VES', amountMinor: -36500, rateScaled: 36_500_000 }), // -$10
+      tx({ accountCurrency: 'VES', amountMinor: -36500, commissionMinor: 1400, rateScaled: 36_500_000 }), // $10.38
       tx({ kind: 'income', amountMinor: 35000 }),
     ]);
-    expect(r).toEqual({ expenseUsdMinor: 2000, incomeUsdMinor: 35000 });
+    expect(r).toEqual({ expenseUsdMinor: 2038, incomeUsdMinor: 35000 });
   });
   it('ignora transferencias, borrados y categorías excluidas', () => {
     const r = monthTotals(

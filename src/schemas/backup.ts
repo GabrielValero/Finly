@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 /** Versión del formato del archivo de respaldo (no de la BD). Súbela si cambia la estructura. */
-/** 2 añade las listas de compras, 3 las deudas; los formatos anteriores se siguen aceptando. */
-export const BACKUP_FORMAT = 3;
+/** 2 añade listas de compras, 3 deudas y 4 comisión; se siguen aceptando formatos anteriores. */
+export const BACKUP_FORMAT = 4;
 
 /** Orden seguro para insertar (padres antes que hijos); para borrar se recorre al revés. */
 export const BACKUP_TABLES = ['categories', 'accounts', 'tags', 'exchange_rates', 'budgets', 'budget_items', 'transactions', 'transaction_tags', 'shopping_lists', 'shopping_items', 'debts', 'debt_payments'] as const;
@@ -15,7 +15,8 @@ const row = z.record(z.string(), cell);
 
 export const backupFileSchema = z.object({
   app: z.literal('finly'),
-  format: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  // Los formatos 1–3 no incluyen commission_minor; SQLite restaura cero por defecto.
+  format: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(BACKUP_FORMAT)]),
   exportedAt: z.string(),
   // Las tablas añadidas después del formato 1 son opcionales al leer (respaldos viejos).
   tables: z.object(

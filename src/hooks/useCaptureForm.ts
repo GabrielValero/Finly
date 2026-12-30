@@ -12,6 +12,7 @@ import { currencySymbol, formatMinor, formatMoney, formatRate, MoneyError, type 
 import { newId } from '../utils/ids';
 import { needsRate, type RateRecord } from '../utils/rates';
 import { signedAmount } from '../utils/transactions';
+import { expenseDebitMinor, initialCommissionMinor } from '../utils/commission';
 import { useAmountBuffer } from './useAmountBuffer';
 import { useCreatedCategory } from './useCreatedCategory';
 import { useDiscardGuard } from './useDiscardGuard';
@@ -44,6 +45,8 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
   const lastAccountId = usePreferences((s) => s.lastAccountId);
   const setLastAccountId = usePreferences((s) => s.setLastAccountId);
   const amount = useAmountBuffer(2, false, true);
+  const commission = useAmountBuffer();
+  const [activeAmountField, setActiveAmountField] = useState<'amount' | 'commission'>('amount');
   const manualRate = useAmountBuffer(4);
 
   const [kind, setKindState] = useState<CaptureKind>(initialKind);
@@ -74,6 +77,12 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
     setAccountId(source.accountId);
     setEnteredCurrency(entered.currency);
     setAmount(entered.minor);
+    commission.set(initialCommissionMinor({
+      isEdit,
+      kind: source.kind === 'income' ? 'income' : 'expense',
+      accountCurrency: source.accountCurrency,
+      existingCommissionMinor: source.commissionMinor,
+    }));
     setConcept(source.concept);
     if (sourceCategory?.parentId) {
       setParentId(sourceCategory.parentId);
@@ -84,7 +93,7 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
     }
     if (isEdit) setOccurredAt(source.occurredAt);
     setHydrated(true);
-  }, [hydrated, source, allCategories, isEdit, setAmount, setConcept, setOccurredAt]);
+  }, [hydrated, source, allCategories, isEdit, setAmount, commission.set, setConcept, setOccurredAt]);
 
   useEffect(() => {
     if (tagsHydrated || !hydrated || sourceTags.length === 0) return;
@@ -98,6 +107,13 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
     return accounts.find((a) => a.id === preferred) ?? accounts[0] ?? null;
   }, [accounts, accountId, lastAccountId]);
 
+  useEffect(() => {
+    if (!isEdit && account) {
+      commission.set(initialCommissionMinor({ isEdit: false, kind, accountCurrency: account.currency }));
+    }
+  }, [isEdit, account?.id, account?.currency, kind, commission.set]);
+
+  const commissionVisible = kind === 'expense' && account?.currency === 'VES';
   const activeCategories = useMemo(() => allCategories.filter((c) => !c.archivedAt), [allCategories]);
   const parents = useMemo(() => activeCategories.filter((c) => c.kind === kind && !c.parentId), [activeCategories, kind]);
   const parent = parents.find((c) => c.id === parentId) ?? null;
@@ -154,6 +170,7 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
 
   const setKind = useCallback((next: CaptureKind) => {
     setKindState(next);
+    setActiveAmountField('amount');
     setParentId(null);
     setSubId(null);
   }, []);
@@ -174,21 +191,28 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
   const rateNeeded = account ? needsRate(account.currency, currency === account.currency ? null : currency) : false;
 
   const conversion = useMemo(() => {
-    if (!account || amount.minor <= 0) return { blocked: false };
+    if (!account || amount.minor <= 0) return { preview: null as string | null, blocked: false };
     try {
-      // Solo valida que la conversión sea posible (tasa presente y sin desborde).
-      resolveEntry({
+      const entry = resolveEntry({
         enteredMinor: amount.minor,
         enteredCurrency: currency,
         accountCurrency: account.currency,
         rateScaled: rate?.rateScaled ?? null,
         rateSource: rate?.source ?? null,
       });
-      return { blocked: false };
+      const verb = kind === 'expense' ? 'Saldrán' : 'Entrarán';
+      const target = kind === 'expense' ? 'de tu cuenta' : 'a tu cuenta';
+      const debitMinor = expenseDebitMinor({
+        amountMinor: entry.amountMinor,
+        commissionMinor: commission.minor,
+        commissionApplies: commissionVisible && commission.minor > 0,
+      });
+      const preview = currency !== account.currency ? `${verb} ${formatMoney(kind === 'expense' ? debitMinor : entry.amountMinor, account.currency)} ${target}` : null;
+      return { preview, blocked: false };
     } catch (e) {
-      return { blocked: e instanceof MoneyError };
+      return { preview: null as string | null, blocked: e instanceof MoneyError };
     }
-  }, [account, amount.minor, currency, rate]);
+  }, [account, amount.minor, commission.minor, commissionVisible, currency, rate, kind]);
 
   /** Chip «Tasa X»: solo cuando la moneda tecleada difiere de la de la cuenta. */
   const rateChip = !rateNeeded ? null : rate ? rateChipLabel(rate.rateScaled) : 'Define la tasa';
@@ -219,7 +243,13 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
   useEffect(() => {
     if (tagsHydrated) setInitialSignature(signatureRef.current);
   }, [tagsHydrated]);
-  const dirty = initialSignature !== null && signature !== initialSignature && !saving;
+  const commissionBaseline = initialCommissionMinor({
+    isEdit,
+    kind: isEdit && source?.kind === 'income' ? 'income' : kind,
+    accountCurrency: source?.accountCurrency ?? account?.currency ?? 'USD',
+    existingCommissionMinor: source?.commissionMinor,
+  });
+  const dirty = ((initialSignature !== null && signature !== initialSignature) || commission.minor !== commissionBaseline) && !saving;
   const allowExit = useDiscardGuard(dirty, {
     title: isEdit ? '¿Descartar los cambios?' : '¿Descartar este movimiento?',
     message: isEdit ? 'Si sales ahora perderás los cambios que hiciste en este movimiento.' : 'Si sales ahora perderás el movimiento que estás registrando.',
@@ -245,6 +275,7 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
         accountCurrency: account.currency,
         kind,
         amountMinor: entry.amountMinor,
+        commissionMinor: commissionVisible ? commission.minor : 0,
         occurredAt,
         categoryId: category.id,
         concept,
@@ -259,6 +290,7 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
         accountCurrency: parsed.accountCurrency,
         kind: parsed.kind,
         amountMinor: signedAmount(parsed.kind, parsed.amountMinor),
+        commissionMinor: parsed.commissionMinor,
         occurredAt: parsed.occurredAt,
         categoryId: parsed.categoryId,
         concept: parsed.concept,
@@ -281,7 +313,7 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
       setError(e instanceof Error ? e.message : 'No se pudo guardar');
       setSaving(false);
     }
-  }, [account, category, amount.minor, currency, rate, kind, occurredAt, concept, tagIds, isEdit, editId, source, setLastAccountId, router, allowExit]);
+  }, [account, category, amount.minor, commission.minor, commissionVisible, currency, rate, kind, occurredAt, concept, tagIds, isEdit, editId, source, setLastAccountId, router, allowExit]);
 
   const toggleTag = useCallback((id: string) => setTagIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])), []);
   const addTag = useCallback(async (raw: string) => {
@@ -290,6 +322,8 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
   }, []);
 
   const hasTags = tagIds.length > 0;
+  const hasDetails = hasTags;
+  const detailsLabel = `Otros · ${details.dateChip}${hasTags ? ` · ${tagIds.map((id) => `#${allTags.find((t) => t.id === id)?.name ?? ''}`).join(' · ')}` : ''}`;
 
   return {
     title: captureTitle(isEdit),
@@ -317,10 +351,17 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
     currencyPrefix: currencySymbol(currency),
     /** Monto para la tecla «=» (solo si el resultado es válido y positivo). */
     equalsLabel: amount.operation && amount.result !== null && amount.result > 0 ? formatMoney(amount.result, currency) : null,
-    pressKey: amount.press,
+    pressKey: activeAmountField === 'commission' ? commission.press : amount.press,
+    selectAmount: () => setActiveAmountField('amount'),
+    commissionVisible,
+    commissionMinor: commission.minor,
+    commissionDisplay: commission.display,
+    commissionSelected: activeAmountField === 'commission',
+    selectCommission: () => setActiveAmountField('commission'),
     currency,
     setCurrency: setEnteredCurrency,
     summary,
+    preview: conversion.preview,
     rateChip,
     rateMissing: rateNeeded && !rate,
     openRate: openRateSheet,
@@ -340,6 +381,7 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
     selectAccount: (id: string) => {
       setAccountId(id);
       setEnteredCurrency(null);
+      setActiveAmountField('amount');
     },
     hasAccounts: accounts.length > 0,
     openNewAccount: () => router.push('/account/new'),
@@ -351,9 +393,19 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
     categoryLabel: category ? (categoryPath(sub?.name ?? null, parent?.name ?? null) ?? category.name) : null,
     categoryChips,
     pickChipCategory,
-    // Etiquetas (en «Más detalles»)
+    categoryId: parent?.id ?? null,
+    selectCategory: (id: string) => {
+      setParentId(id);
+      setSubId(null);
+    },
+    subcategories: subs.map((c) => ({ id: c.id, name: c.name, icon: c.icon })),
+    subcategoryId: sub?.id ?? null,
+    selectSubcategory: (id: string) => setSubId((cur) => (cur === id ? null : id)),
+    // Más detalles
     hasTags,
+    hasDetails,
     tagsChip: tagsChipLabel(tagIds.map((id) => allTags.find((t) => t.id === id)?.name ?? '').filter((n) => n !== '')),
+    detailsLabel
     details,
     tags: allTags.map((t) => ({ id: t.id, name: t.name, selected: tagIds.includes(t.id) })),
     toggleTag,

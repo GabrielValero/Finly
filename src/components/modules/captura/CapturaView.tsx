@@ -12,6 +12,8 @@ import { Keypad } from '../../shared/Keypad';
 import { OptionList } from '../../shared/OptionList';
 import { PressableScale } from '../../shared/PressableScale';
 import { Segmented } from '../../shared/Segmented';
+import { SelectRow } from '../../shared/SelectRow';
+import { Field } from '../../shared/Field';
 import { SheetModal } from '../../shared/SheetModal';
 import { ScreenTemplate } from '../../template/ScreenTemplate';
 import { parseKindParam } from '../../../utils/captureChips';
@@ -32,16 +34,16 @@ export function CapturaView() {
   const styles = useThemedStyles((t) => ({
     scroll: { flex: 1 },
     scrollContent: { gap: t.space[12] },
-    center: { alignItems: 'center', gap: t.space[4] },
+    center: { alignItems: 'center', gap: t.space[8] },
     seg: { width: 132 },
     amountRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: t.space[8], maxWidth: '100%' },
     sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     categoryRow: { gap: t.space[8], paddingRight: t.space[16] },
-    wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space[8] },
+    commissionBox: { minHeight: 56, borderRadius: t.radius[16], backgroundColor: t.colors.surface, borderWidth: 1, borderColor: t.colors.border, paddingHorizontal: t.space[16], flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    commissionActive: { borderColor: t.colors.accent },
+    subLabel: { gap: t.space[8] },
     footer: { gap: t.space[8] },
   }));
-
-  const concept = vm.details.concept.trim();
 
   return (
     <ScreenTemplate>
@@ -56,11 +58,27 @@ export function CapturaView() {
             {vm.expression ? <AppText variant="bodyRegular" color="textMuted">{vm.expression}</AppText> : null}
             <View style={styles.amountRow}>
               <AppText variant="amountMid" color="textMuted">{vm.currencyPrefix}</AppText>
-              <AppText variant="display" fit>{vm.amountDisplay}</AppText>
+              <PressableScale onPress={vm.selectAmount} accessibilityLabel="Editar importe">
+                <AppText variant="display" fit>{vm.amountDisplay}</AppText>
+              </PressableScale>
             </View>
             {vm.invalidOperation ? <AppText variant="small" color="expense">Operación inválida</AppText> : null}
             {vm.summary ? <AppText variant="small" color="textMuted">{vm.summary}</AppText> : null}
+            {vm.preview ? <AppText variant="bodyRegular" color="textMuted">{vm.preview}</AppText> : null}
+            {vm.rateChip ? (
+              <PressableScale onPress={vm.openRate}>
+                <AppText variant="caption" color={vm.rateMissing ? 'expense' : 'accent'}>{vm.rateChip}</AppText>
+              </PressableScale>
+            ) : null}
           </View>
+
+          <Field label="CONCEPTO" value={vm.details.concept} onChangeText={vm.details.setConcept} placeholder="Ej. Mercado semanal" maxLength={120} />
+
+          {vm.hasAccounts ? (
+            <SelectRow label="CUENTA" value={vm.accountName} onPress={() => setAccountPicker(true)} />
+          ) : (
+            <Button label="Crear tu primera cuenta" onPress={vm.openNewAccount} variant="outline" />
+          )}
 
           <View style={styles.sectionHead}>
             <AppText variant="label" color="textMuted">CATEGORÍA</AppText>
@@ -74,17 +92,29 @@ export function CapturaView() {
             ))}
           </ScrollView>
 
-          <View style={styles.wrap}>
-            {vm.hasAccounts ? (
-              <Chip shape="tile" label={vm.accountName} onPress={() => setAccountPicker(true)} />
-            ) : (
-              <Chip shape="tile" label="Crear tu primera cuenta" onPress={vm.openNewAccount} />
-            )}
-            {vm.rateChip ? <Chip shape="tile" label={vm.rateChip} onPress={vm.isEdit ? undefined : vm.openRate} /> : null}
-            <Chip shape="tile" label={vm.details.dateChip} onPress={() => setDetailsOpen(true)} />
-            <Chip shape="tile" label={concept === '' ? 'Concepto' : concept} accessibilityLabel={`Concepto: ${concept === '' ? 'sin definir' : concept}`} onPress={() => setDetailsOpen(true)} />
-            <Chip shape="tile" label={vm.tagsChip} onPress={() => setDetailsOpen(true)} />
-          </View>
+          {vm.subcategories.length > 0 ? (
+            <View style={styles.subLabel}>
+              <AppText variant="label" color="textMuted">SUBCATEGORÍA (OPCIONAL)</AppText>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>
+                {vm.subcategories.map((c) => (
+                  <Chip key={c.id} shape="tile" label={c.name} selected={c.id === vm.subcategoryId} onPress={() => vm.selectSubcategory(c.id)} />
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          {vm.commissionVisible ? (
+            <PressableScale
+              onPress={vm.selectCommission}
+              style={[styles.commissionBox, vm.commissionSelected ? styles.commissionActive : null]}
+              accessibilityLabel={`Comisión ${vm.commissionDisplay} bolívares. Tocar para editar`}
+            >
+              <AppText variant="label" color="textMuted">COMISIÓN</AppText>
+              <AppText variant="heading" color={vm.commissionSelected ? 'accent' : 'text'}>{vm.commissionDisplay} Bs</AppText>
+            </PressableScale>
+          ) : null}
+
+          <SelectRow label="OTROS" value={vm.detailsLabel} onPress={() => setDetailsOpen(true)} />
 
           {vm.error ? <AppText variant="small" color="expense">{vm.error}</AppText> : null}
         </ScrollView>

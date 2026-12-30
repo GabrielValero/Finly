@@ -18,20 +18,20 @@ beforeEach(() => {
 type Row = Partial<{
   id: string; account_id: string; account_currency: string; kind: string; amount_minor: number;
   category_id: string | null; rate_scaled: number | null; rate_source: string | null;
-  listed_amount_minor: number | null; listed_currency: string | null; transfer_id: string | null;
+  listed_amount_minor: number | null; listed_currency: string | null; transfer_id: string | null; commission_minor: number;
 }>;
 
 function insert(row: Row) {
   const r = {
     id: crypto.randomUUID(), account_id: 'usd', account_currency: 'USD', kind: 'expense', amount_minor: -100,
     category_id: 'c', rate_scaled: null, rate_source: null, listed_amount_minor: null, listed_currency: null,
-    transfer_id: null, ...row,
+    transfer_id: null, commission_minor: 0, ...row,
   };
   db.prepare(`INSERT INTO transactions(id,account_id,account_currency,kind,amount_minor,occurred_at,category_id,concept,
-      rate_scaled,rate_source,listed_amount_minor,listed_currency,transfer_id,updated_at)
-    VALUES (?,?,?,?,?,'2026-10-09T12:00:00',?,'',?,?,?,?,?,0)`).run(
+      rate_scaled,rate_source,listed_amount_minor,listed_currency,transfer_id,commission_minor,updated_at)
+    VALUES (?,?,?,?,?,'2026-10-09T12:00:00',?,'',?,?,?,?,?,?,0)`).run(
     r.id, r.account_id, r.account_currency, r.kind, r.amount_minor, r.category_id,
-    r.rate_scaled, r.rate_source, r.listed_amount_minor, r.listed_currency, r.transfer_id);
+    r.rate_scaled, r.rate_source, r.listed_amount_minor, r.listed_currency, r.transfer_id, r.commission_minor);
 }
 
 describe('regla de tasa (CHECK tx_rate_rule)', () => {
@@ -52,6 +52,17 @@ describe('regla de tasa (CHECK tx_rate_rule)', () => {
     expect(() => insert(listed)).toThrow();
     expect(() => insert({ ...listed, rate_scaled: 36_500_000, rate_source: 'manual' })).not.toThrow();
   });
+  it('la comisión solo se admite en gastos VES y debe ser no negativa', () => {
+    expect(() => insert({ account_id: 'ves', account_currency: 'VES', amount_minor: -100, rate_scaled: 36_500_000, rate_source: 'bcv', commission_minor: 1400 })).not.toThrow();
+    expect(() => insert({ commission_minor: 1400 })).toThrow();
+    expect(() => insert({ kind: 'income', account_id: 'ves', account_currency: 'VES', amount_minor: 100, rate_scaled: 36_500_000, rate_source: 'bcv', commission_minor: 1400 })).toThrow();
+    expect(() => insert({ commission_minor: -1 })).toThrow();
+  });
+  it('movimientos existentes reciben comisión cero por defecto', () => {
+    db.prepare(`INSERT INTO transactions(id,account_id,account_currency,kind,amount_minor,occurred_at,category_id,concept,updated_at)
+      VALUES ('old','usd','USD','expense',-100,'2026-10-09T12:00:00','c','',0)`).run();
+    expect(db.prepare(`SELECT commission_minor FROM transactions WHERE id = 'old'`).get()).toEqual({ commission_minor: 0 });
+  });
 });
 
 describe('otras invariantes', () => {
@@ -70,6 +81,24 @@ describe('otras invariantes', () => {
   });
   it('FK: cuenta inexistente rechazada', () => {
     expect(() => insert({ account_id: 'nope' })).toThrow();
+  });
+});
+
+describe('migración de comisión', () => {
+  it('agrega cero a movimientos existentes sin alterar el importe', () => {
+    const legacyDb = new DatabaseSync(':memory:');
+    legacyDb.exec('PRAGMA foreign_keys = ON');
+    const migrations = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+    for (const file of migrations.slice(0, -1)) {
+      for (const stmt of readFileSync(new URL(file, dir), 'utf8').split('--> statement-breakpoint')) legacyDb.exec(stmt);
+    }
+    legacyDb.exec(`INSERT INTO accounts(id,name,currency,icon,opening_minor,sort_order,updated_at) VALUES ('old','Old','VES','cash',0,0,0);
+      INSERT INTO categories(id,name,icon,kind,exclude_from_reports,updated_at) VALUES ('oldcat','Old','food','expense',0,0);
+      INSERT INTO transactions(id,account_id,account_currency,kind,amount_minor,occurred_at,category_id,concept,rate_scaled,rate_source,updated_at)
+      VALUES ('oldtx','old','VES','expense',-36500,'2026-10-09T12:00:00','oldcat','',36500000,'manual',0);`);
+    legacyDb.exec(readFileSync(new URL(migrations.at(-1)!, dir), 'utf8'));
+    expect(legacyDb.prepare(`SELECT amount_minor, commission_minor FROM transactions WHERE id='oldtx'`).get()).toEqual({ amount_minor: -36500, commission_minor: 0 });
+    legacyDb.close();
   });
 });
 

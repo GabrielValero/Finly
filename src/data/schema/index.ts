@@ -81,6 +81,8 @@ export const transactions = sqliteTable(
     kind: text('kind', { enum: ['income', 'expense', 'transfer'] }).notNull(),
     /** Con signo, en la moneda de la cuenta. Gasto < 0, ingreso > 0. */
     amountMinor: integer('amount_minor').notNull(),
+    /** Comisión separada, en centavos de VES; solo gastos VES. */
+    commissionMinor: integer('commission_minor').notNull().default(0),
     /** ISO local "YYYY-MM-DDTHH:mm:ss". */
     occurredAt: text('occurred_at').notNull(),
     categoryId: text('category_id').references(() => categories.id),
@@ -101,6 +103,10 @@ export const transactions = sqliteTable(
     index('tx_category_idx').on(t.categoryId),
     index('tx_transfer_idx').on(t.transferId),
     check('tx_amount_nonzero', sql`${t.amountMinor} <> 0`),
+    check(
+      'tx_commission_rule',
+      sql`${t.commissionMinor} >= 0 AND (${t.commissionMinor} = 0 OR (${t.kind} = 'expense' AND ${t.accountCurrency} = 'VES'))`,
+    ),
     check(
       'tx_sign_matches_kind',
       sql`(${t.kind} = 'expense' AND ${t.amountMinor} < 0) OR (${t.kind} = 'income' AND ${t.amountMinor} > 0) OR ${t.kind} = 'transfer'`,

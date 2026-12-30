@@ -81,15 +81,26 @@ describe('respaldo', () => {
     const { accounts, transactions: txs } = await import('../src/data/schema');
     const [cat] = await db.select().from(categories);
     await insertAccount({ id: 'r1', name: 'Respaldo', currency: 'USD', icon: 'cash', color: null, openingMinor: 1000, includeInTotal: true, archivedAt: null, sortOrder: 0, updatedAt: new Date() });
+    await insertAccount({ id: 'r2', name: 'Respaldo VES', currency: 'VES', icon: 'cash', color: null, openingMinor: 0, includeInTotal: true, archivedAt: null, sortOrder: 1, updatedAt: new Date() });
     await insertTransaction({ ...base, id: 'rt1', accountId: 'r1', accountCurrency: 'USD', kind: 'expense', amountMinor: -250, occurredAt: '2026-10-12T10:00:00', categoryId: cat?.id ?? null, concept: 'Café', rateScaled: null, rateSource: null });
+    await insertTransaction({ ...base, id: 'rt2', accountId: 'r2', accountCurrency: 'VES', kind: 'expense', amountMinor: -36500, commissionMinor: 1400, occurredAt: '2026-10-12T11:00:00', categoryId: cat?.id ?? null, concept: 'Pago móvil', rateScaled: 36_500_000, rateSource: 'manual' });
     const file = await exportBackup(new Date('2026-10-12T12:00:00Z'));
     const parsed = backupFileSchema.parse(JSON.parse(JSON.stringify(file)));
+    expect(parsed.format).toBe(2);
+    expect(parsed.tables.transactions.find((row) => row.id === 'rt2')?.commission_minor).toBe(1400);
     const before = await db.select().from(txs);
     await wipeAllData(new Date());
     expect(await db.select().from(txs)).toHaveLength(0);
     await restoreBackup(parsed);
     expect(await db.select().from(txs)).toEqual(before);
     expect((await db.select().from(accounts)).some((a) => a.id === 'r1')).toBe(true);
+
+    const legacy = structuredClone(parsed);
+    legacy.format = 1;
+    for (const row of legacy.tables.transactions) delete row.commission_minor;
+    await restoreBackup(backupFileSchema.parse(legacy));
+    const restoredLegacy = (await db.select().from(txs)).find((row) => row.id === 'rt2');
+    expect(restoredLegacy).toMatchObject({ amountMinor: -36500, commissionMinor: 0 });
   });
 
   it('un respaldo inválido no cambia nada (atómico)', async () => {

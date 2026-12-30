@@ -15,16 +15,25 @@ class Result {
 }
 
 class Statement {
-  constructor(private readonly st: StatementSync) {}
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly sql: string,
+    private readonly st: StatementSync,
+  ) {}
   private isQuery() { return this.st.columns().length > 0; }
+  private queryStatement() {
+    return /^\s*(select|with)\b/i.test(this.sql) ? this.db.prepare(`SELECT * FROM (${this.sql}) AS expo_result`) : this.st;
+  }
   executeSync(params: Param[] = []) {
-    if (this.isQuery()) { this.st.setReturnArrays(false); return new Result(this.st.all(...params), 0, 0); }
+    if (this.isQuery()) return new Result(this.queryStatement().all(...params), 0, 0);
     const r = this.st.run(...params);
     return new Result([], Number(r.changes), Number(r.lastInsertRowid));
   }
   executeForRawResultSync(params: Param[] = []) {
-    this.st.setReturnArrays(true);
-    return new Result(this.st.all(...params), 0, 0);
+    const query = this.queryStatement();
+    const columns = query.columns().map((column) => column.name);
+    const rows = query.all(...params).map((row) => columns.map((name) => row[name]));
+    return new Result(rows, 0, 0);
   }
   finalizeSync() {}
 }
@@ -32,7 +41,7 @@ class Statement {
 export class SQLiteDatabase {
   readonly raw = new DatabaseSync(':memory:');
   execSync(sql: string) { this.raw.exec(sql); }
-  prepareSync(sql: string) { return new Statement(this.raw.prepare(sql)); }
+  prepareSync(sql: string) { return new Statement(this.raw, sql, this.raw.prepare(sql)); }
 }
 
 export function openDatabaseSync() {

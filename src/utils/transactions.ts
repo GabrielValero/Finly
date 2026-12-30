@@ -10,6 +10,8 @@ export interface TxLike {
   kind: TransactionKind;
   /** Con signo, en la moneda de la cuenta. */
   amountMinor: number;
+  /** Magnitud separada de la comisión en centavos VES (solo gasto VES). */
+  commissionMinor?: number;
   rateScaled: number | null;
   deletedAt?: number | null;
 }
@@ -18,16 +20,21 @@ export interface TxLike {
 export function accountBalance(openingMinor: number, accountId: string, txs: readonly TxLike[]): number {
   let total = openingMinor;
   for (const tx of txs) {
-    if (tx.accountId === accountId && !tx.deletedAt) total += tx.amountMinor;
+    if (tx.accountId === accountId && !tx.deletedAt) {
+      const commission = tx.kind === 'expense' && tx.accountCurrency === 'VES' ? (tx.commissionMinor ?? 0) : 0;
+      total += tx.amountMinor - commission;
+    }
   }
   return total;
 }
 
 /** Equivalente en USD con la tasa congelada en el movimiento (nunca la de hoy). */
-export function usdEquivalent(tx: Pick<TxLike, 'accountCurrency' | 'amountMinor' | 'rateScaled'>): number {
-  if (tx.accountCurrency === 'USD') return tx.amountMinor;
+export function usdEquivalent(tx: Pick<TxLike, 'kind' | 'accountCurrency' | 'amountMinor' | 'commissionMinor' | 'rateScaled'>): number {
+  const commission = tx.kind === 'expense' && tx.accountCurrency === 'VES' ? (tx.commissionMinor ?? 0) : 0;
+  const totalMinor = tx.amountMinor - commission;
+  if (tx.accountCurrency === 'USD') return totalMinor;
   if (tx.rateScaled === null) throw new MoneyError('Movimiento en Bs sin tasa');
-  return vesToUsd(tx.amountMinor, tx.rateScaled);
+  return vesToUsd(totalMinor, tx.rateScaled);
 }
 
 export interface TransferAccount {

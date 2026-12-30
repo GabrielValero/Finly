@@ -3,7 +3,7 @@ import { MoneyError } from '../src/utils/money';
 import { accountBalance, buildTransfer, signedAmount, usdEquivalent, type TxLike } from '../src/utils/transactions';
 
 const tx = (p: Partial<TxLike>): TxLike => ({
-  accountId: 'a', accountCurrency: 'USD', kind: 'expense', amountMinor: -100, rateScaled: null, ...p,
+  accountId: 'a', accountCurrency: 'USD', kind: 'expense', amountMinor: -100, commissionMinor: 0, rateScaled: null, ...p,
 });
 
 describe('accountBalance', () => {
@@ -11,17 +11,18 @@ describe('accountBalance', () => {
     const txs = [
       tx({ amountMinor: -1000 }),
       tx({ kind: 'income', amountMinor: 5000 }),
-      tx({ amountMinor: -999, deletedAt: 1 }),
+      tx({ accountCurrency: 'VES', amountMinor: -999, commissionMinor: 200, deletedAt: 1 }),
       tx({ accountId: 'b', amountMinor: -777 }),
+      tx({ accountCurrency: 'VES', amountMinor: -500, commissionMinor: 1400 }),
     ];
-    expect(accountBalance(10000, 'a', txs)).toBe(14000);
+    expect(accountBalance(10000, 'a', txs)).toBe(12100);
   });
 });
 
 describe('usdEquivalent', () => {
   it('USD tal cual; VES con snapshot', () => {
     expect(usdEquivalent(tx({ amountMinor: -1250 }))).toBe(-1250);
-    expect(usdEquivalent(tx({ accountCurrency: 'VES', amountMinor: -36500, rateScaled: 36_500_000 }))).toBe(-1000);
+    expect(usdEquivalent(tx({ accountCurrency: 'VES', amountMinor: -36500, commissionMinor: 1400, rateScaled: 36_500_000 }))).toBe(-1038);
   });
   it('VES sin tasa lanza', () => {
     expect(() => usdEquivalent(tx({ accountCurrency: 'VES', rateScaled: null }))).toThrow(MoneyError);

@@ -20,6 +20,7 @@ components → hooks → utils / data
 - Montos enteros en unidades menores (centavos). Tasas = Bs por USD × 1.000.000.
 - Multiplicación monto×tasa con BigInt. Parser es-VE propio (`4.500,00`), nunca `parseFloat`.
 - Saldo = apertura + suma de movimientos (derivado, nunca fuente de verdad almacenada).
+- Comisión de gasto: solo cuentas VES; valor editable separado del importe base, con 14 Bs por defecto en capturas nuevas. Los registros anteriores conservan comisión cero; el total del gasto incluye base + comisión. No aplica a ingresos ni transferencias.
 - Tasa en el movimiento: obligatoria si la cuenta es VES o el precio se listó en otra moneda; prohibida si no. Se aplica también como `CHECK` en SQLite.
 
 ## Comandos
