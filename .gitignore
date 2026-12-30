@@ -48,3 +48,4 @@ finly-backup*.json
 .env*
 # Local AI runtime state
 .atl/
+.claude/
