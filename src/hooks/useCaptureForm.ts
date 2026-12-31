@@ -405,7 +405,7 @@ export function useCaptureForm({ editId, duplicateId, kind: initialKind = 'expen
     hasTags,
     hasDetails,
     tagsChip: tagsChipLabel(tagIds.map((id) => allTags.find((t) => t.id === id)?.name ?? '').filter((n) => n !== '')),
-    detailsLabel
+    detailsLabel,
     details,
     tags: allTags.map((t) => ({ id: t.id, name: t.name, selected: tagIds.includes(t.id) })),
     toggleTag,
